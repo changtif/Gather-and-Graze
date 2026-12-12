@@ -11,6 +11,9 @@ import { importRecipe, checkUrl, ImportError } from "./recipe.mjs";
 const MAX_RECIPES = 300;
 const IMPORT_TTL_MS = 24 * 60 * 60 * 1000;
 const LIMITS = { title: 120, subtitle: 200, name: 60, description: 600, tips: 600 };
+// Keep in sync with SECTIONS in public/app.js.
+export const SECTIONS = ["Appetizers", "Entrées", "Desserts", "Other"];
+const pickSection = (v) => (SECTIONS.includes(v) ? v : "Other");
 
 export function createHandler({ store, fetchImpl = fetch, now = () => Date.now() }) {
   async function cachedImport(url) {
@@ -114,6 +117,7 @@ export function createHandler({ store, fetchImpl = fetch, now = () => Date.now()
         link: data?.sourceUrl && /^https?:/.test(data.sourceUrl) ? data.sourceUrl : link,
         description,
         tips: text(b.tips, LIMITS.tips),
+        section: pickSection(b.section),
         data: data
           ? {
               found: data.found,
@@ -141,6 +145,7 @@ export function createHandler({ store, fetchImpl = fetch, now = () => Date.now()
       for (const f of ["title", "name", "description", "tips"]) {
         if (b[f] !== undefined) recipe[f] = text(b[f], LIMITS[f]);
       }
+      if (b.section !== undefined) recipe.section = pickSection(b.section);
       if (!recipe.title || !recipe.description) return json({ error: "Title and description can't be empty." }, 400);
       await store.setJSON(`books/${id}/recipes/${rid}`, recipe);
       return json({ recipe: publicRecipe(recipe) });
