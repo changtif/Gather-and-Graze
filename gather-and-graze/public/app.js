@@ -4,6 +4,20 @@ const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const safeUrl = (u) => (/^https?:\/\//i.test(u || "") ? u : "");
 const pad = (n) => String(n).padStart(2, "0");
+// Keep in sync with SECTIONS in netlify/lib/api.mjs.
+const SECTIONS = ["Appetizers", "Entrées", "Desserts", "Other"];
+// Recipes saved before sections existed get a best guess from the recipe site's own category.
+function guessSection(category) {
+  const c = String(category || "").toLowerCase();
+  if (/dessert|sweet|cake|cookie|pie|baking|pastr|treat/.test(c)) return "Desserts";
+  if (/appeti|starter|snack|side|salad|soup|small plate|dip|finger/.test(c)) return "Appetizers";
+  if (/main|entr|dinner|lunch|supper|pasta|course/.test(c)) return "Entrées";
+  return "";
+}
+const sectionOf = (r) => (SECTIONS.includes(r.section) ? r.section : guessSection(r.data?.category) || "Other");
+function sortRecipes() {
+  state.recipes.sort((a, b) => SECTIONS.indexOf(sectionOf(a)) - SECTIONS.indexOf(sectionOf(b)) || a.createdAt - b.createdAt);
+}
 const icon = (id) => `<svg aria-hidden="true"><use href="#i-${id}"/></svg>`;
 
 // ---------- this browser's memory (name, keys for things you created) ----------
@@ -103,6 +117,7 @@ async function openBook() {
     const { book, recipes } = await api("GET", `/api/books/${bookId}`);
     state.book = book;
     state.recipes = recipes;
+    sortRecipes();
     rememberBook(book);
     document.title = `${book.title} · Gather & Graze`;
     const fromHash = location.hash.startsWith("#r-") ? recipes.findIndex((r) => r.id === location.hash.slice(3)) : -1;
@@ -125,23 +140,28 @@ function renderHead() {
   $("#renameBtn").hidden = !ownerKey(state.book.id);
 }
 
-const kicker = (r) => r.data?.category || (r.data?.found ? "Recipe" : "Recipe link");
+const kicker = (r) => sectionOf(r);
 
 function renderToc() {
   const n = state.recipes.length;
   $("#tocCount").textContent = `${n} ${n === 1 ? "recipe" : "recipes"} in this cookbook`;
-  $("#tocList").innerHTML = state.recipes
-    .map((r, i) => {
-      const img = safeUrl(r.data?.image);
-      const thumb = img
-        ? `<img class="toc-thumb" src="${esc(img)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-src="${esc(img)}">`
-        : `<span class="toc-thumb">${icon("book")}</span>`;
-      return `<li><button class="toc-item" data-i="${i}" aria-current="${i === state.index}">
-        ${thumb}
-        <span class="toc-meta"><span class="toc-kicker">${pad(i + 1)} / ${esc(kicker(r))}</span><span class="toc-name">${esc(r.title)}</span></span>
-        <svg class="chev" aria-hidden="true"><use href="#i-right"/></svg></button></li>`;
-    })
-    .join("");
+  const item = (r, i) => {
+    const img = safeUrl(r.data?.image);
+    const thumb = img
+      ? `<img class="toc-thumb" src="${esc(img)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-src="${esc(img)}">`
+      : `<span class="toc-thumb">${icon("book")}</span>`;
+    const sub = r.data?.found ? (r.data.category && r.data.category.toLowerCase() !== sectionOf(r).toLowerCase() ? r.data.category : "") : "Recipe link";
+    return `<li><button class="toc-item" data-i="${i}" aria-current="${i === state.index}">
+      ${thumb}
+      <span class="toc-meta"><span class="toc-kicker">${pad(i + 1)}${sub ? ` / ${esc(sub)}` : ""}</span><span class="toc-name">${esc(r.title)}</span></span>
+      <svg class="chev" aria-hidden="true"><use href="#i-right"/></svg></button></li>`;
+  };
+  $("#tocList").innerHTML = SECTIONS.map((sec) => {
+    const rows = state.recipes.map((r, i) => [r, i]).filter(([r]) => sectionOf(r) === sec);
+    if (!rows.length) return "";
+    return `<li class="toc-sec"><button class="toc-sec-h" data-i="${rows[0][1]}">${esc(sec)}<small>${rows.length}</small></button>
+      <ol>${rows.map(([r, i]) => item(r, i)).join("")}</ol></li>`;
+  }).join("");
   wireImages($("#tocList"));
 }
 
@@ -340,12 +360,17 @@ function openRecipeDialog(recipe = null) {
     $("#fLink").value = recipe.link;
     $("#fDesc").value = recipe.description;
     $("#fTips").value = recipe.tips || "";
+    setSection(sectionOf(recipe));
   } else {
     $("#fName").value = local.get("name", "");
   }
   $("#recipeDialog").showModal();
   $("#fTitle").focus();
 }
+function setSection(v) {
+  form.querySelectorAll('input[name="section"]').forEach((x) => (x.checked = x.value === v));
+}
+const getSection = () => form.querySelector('input[name="section"]:checked')?.value || "";
 $("#addBtn").addEventListener("click", () => openRecipeDialog());
 $("#tocAdd").addEventListener("click", () => openRecipeDialog());
 
@@ -374,6 +399,7 @@ async function previewLink() {
           : "This site doesn't share recipe details, so we'll save it as a link with its photo."
       }</span>`;
     if (!$("#fTitle").value.trim() && r.title) $("#fTitle").value = r.title;
+    if (!getSection() && guessSection(r.category)) setSection(guessSection(r.category));
   } catch (ex) {
     if (seq !== previewSeq) return;
     box.className = "preview err";
@@ -383,7 +409,7 @@ async function previewLink() {
 $("#fLink").addEventListener("change", previewLink);
 $("#fLink").addEventListener("paste", () => setTimeout(previewLink, 0));
 $("#fLink").addEventListener("blur", previewLink);
-form.addEventListener("input", (e) => e.target.removeAttribute("aria-invalid"));
+form.addEventListener("input", (e) => { e.target.removeAttribute("aria-invalid"); e.target.closest("fieldset")?.removeAttribute("aria-invalid"); });
 
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -393,17 +419,19 @@ form.addEventListener("submit", async (e) => {
     link: $("#fLink").value.trim(),
     description: $("#fDesc").value.trim(),
     tips: $("#fTips").value.trim(),
+    section: getSection(),
   };
   const missing = [
     !v.title && ["#fTitle", "Please add a title."],
     !v.name && ["#fName", "Please add your name."],
     !editing && !/^https?:\/\/\S+\.\S+/i.test(v.link) && ["#fLink", "Please paste a link that starts with https://"],
+    !v.section && ["#fSection", "Please choose a section."],
     !v.description && ["#fDesc", "Please add a short description."],
   ].filter(Boolean);
   if (missing.length) {
     missing.forEach(([sel]) => $(sel).setAttribute("aria-invalid", "true"));
     $("#recipeError").textContent = missing[0][1];
-    $(missing[0][0]).focus();
+    ($(missing[0][0]).querySelector("input") || $(missing[0][0])).focus();
     return;
   }
   local.set("name", v.name);
@@ -416,15 +444,18 @@ form.addEventListener("submit", async (e) => {
       const key = recipeKey(editing.id) || ownerKey(state.book.id);
       const { recipe } = await api("PUT", `/api/books/${state.book.id}/recipes/${editing.id}`, v, key);
       state.recipes[state.index] = recipe;
+      sortRecipes();
+      state.index = state.recipes.findIndex((x) => x.id === recipe.id);
       renderAll(0);
       toast("Saved.");
     } else {
       const { recipe, token } = await api("POST", `/api/books/${state.book.id}/recipes`, v);
       remember("tokens", recipe.id, token);
       state.recipes.push(recipe);
+      sortRecipes();
       const prev = state.index;
-      state.index = state.recipes.length - 1;
-      renderAll(state.recipes.length > 1 && state.index !== prev ? 1 : 0);
+      state.index = state.recipes.findIndex((x) => x.id === recipe.id);
+      renderAll(state.recipes.length > 1 && state.index !== prev ? (state.index > prev ? 1 : -1) : 0);
       toast(recipe.data?.found ? "Added to the cookbook." : "Added. This site didn't share recipe details, so it's saved as a link.");
     }
     $("#recipeDialog").close();
@@ -489,12 +520,13 @@ setInterval(async () => {
   if (!state.book || document.hidden || document.querySelector("dialog[open]")) return;
   try {
     const { recipes } = await api("GET", `/api/books/${state.book.id}`);
-    const same = recipes.length === state.recipes.length && recipes.every((r, i) => r.id === state.recipes[i].id && r.title === state.recipes[i].title && r.description === state.recipes[i].description && r.tips === state.recipes[i].tips);
-    if (same) return;
+    const sig = (list) => list.map((r) => [r.id, r.title, r.description, r.tips, r.name, r.section].join("|")).sort().join("\n");
+    if (sig(recipes) === sig(state.recipes)) return;
     const currentId = state.recipes[state.index]?.id;
     state.recipes = recipes;
-    const i = recipes.findIndex((r) => r.id === currentId);
-    state.index = i >= 0 ? i : Math.min(state.index, Math.max(0, recipes.length - 1));
+    sortRecipes();
+    const i = state.recipes.findIndex((r) => r.id === currentId);
+    state.index = i >= 0 ? i : Math.min(state.index, Math.max(0, state.recipes.length - 1));
     renderCard();
     renderToc();
     renderPager();
