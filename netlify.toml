@@ -1,0 +1,9 @@
+[build]
+  base = "gather-and-graze"
+  publish = "public"
+  functions = "netlify/functions"
+
+[[redirects]]
+  from = "/c/*"
+  to = "/index.html"
+  status = 200
