@@ -260,7 +260,7 @@ function go(i) {
   state.index = i;
   renderAll(dir);
   closeToc();
-  if (window.innerWidth <= 1100) $("#stage").scrollIntoView({ behavior: "smooth", block: "start" });
+  if (window.innerWidth <= 960) $("#stage").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
 // ---------- navigation wiring ----------
