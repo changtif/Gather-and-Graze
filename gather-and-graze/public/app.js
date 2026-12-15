@@ -3,6 +3,8 @@
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const safeUrl = (u) => (/^https?:\/\//i.test(u || "") ? u : "");
+// Photos are either from the recipe's site or uploaded to this cookbook.
+const safeImg = (u) => (/^\/api\/photos\/[A-Za-z0-9]+\/[A-Za-z0-9]+$/.test(u || "") ? u : safeUrl(u));
 const pad = (n) => String(n).padStart(2, "0");
 // Keep in sync with SECTIONS in netlify/lib/api.mjs.
 const SECTIONS = ["Appetizers", "Entrées", "Desserts", "Other"];
@@ -146,11 +148,11 @@ function renderToc() {
   const n = state.recipes.length;
   $("#tocCount").textContent = `${n} ${n === 1 ? "recipe" : "recipes"} in this cookbook`;
   const item = (r, i) => {
-    const img = safeUrl(r.data?.image);
+    const img = safeImg(r.data?.image);
     const thumb = img
       ? `<img class="toc-thumb" src="${esc(img)}" alt="" loading="lazy" referrerpolicy="no-referrer" data-src="${esc(img)}">`
       : `<span class="toc-thumb">${icon("book")}</span>`;
-    const sub = r.data?.found ? (r.data.category && r.data.category.toLowerCase() !== sectionOf(r).toLowerCase() ? r.data.category : "") : "Recipe link";
+    const sub = r.kind === "own" ? "Home recipe" : r.data?.found ? (r.data.category && r.data.category.toLowerCase() !== sectionOf(r).toLowerCase() ? r.data.category : "") : "Recipe link";
     return `<li><button class="toc-item" data-i="${i}" aria-current="${i === state.index}">
       ${thumb}
       <span class="toc-meta"><span class="toc-kicker">${pad(i + 1)}${sub ? ` / ${esc(sub)}` : ""}</span><span class="toc-name">${esc(r.title)}</span></span>
@@ -174,7 +176,7 @@ function cardHtml(r, i) {
       <button class="btn btn-primary" data-act="add">${icon("plus")}<span>Add the first recipe</span></button></div></div>`;
   }
   const d = r.data || {};
-  const img = safeUrl(d.image);
+  const img = safeImg(d.image);
   const link = safeUrl(r.link);
   const facts = [d.time && `<span>${icon("clock")}${esc(d.time)}</span>`, d.serves && `<span>${icon("user")}${esc(d.serves)}</span>`].filter(Boolean).join("");
   const steps = (d.steps || [])
@@ -216,7 +218,7 @@ function cardHtml(r, i) {
 function wireImages(root) {
   root.querySelectorAll("img[data-src]").forEach((img) => {
     img.addEventListener("error", () => {
-      if (!img.dataset.proxied) {
+      if (!img.dataset.proxied && /^https?:/.test(img.dataset.src)) {
         img.dataset.proxied = "1";
         img.src = "/api/img?u=" + encodeURIComponent(img.dataset.src);
       } else {
@@ -340,18 +342,104 @@ let editing = null;
 let lastPreviewUrl = "";
 let previewSeq = 0;
 
+const INTRO = {
+  link: "Paste a favorite link and a note about what makes it special. We'll keep just the recipe and photo.",
+  own: "Share a recipe that isn't online, like a family favorite. Add the ingredients, the steps and a photo if you have one.",
+  editLink: "Update the title, your note or your tips. The recipe itself stays as it was imported.",
+  editOwn: "Update anything about your recipe.",
+};
+const getMode = () => form.querySelector('input[name="mode"]:checked')?.value || "link";
+function setMode(m) {
+  form.querySelectorAll('input[name="mode"]').forEach((x) => (x.checked = x.value === m));
+  applyMode();
+}
+function applyMode() {
+  const own = getMode() === "own";
+  $("#linkGroup").hidden = own;
+  $("#ownGroup").hidden = !own;
+  $("#recipeDialogIntro").textContent = editing ? (own ? INTRO.editOwn : INTRO.editLink) : own ? INTRO.own : INTRO.link;
+}
+form.querySelectorAll('input[name="mode"]').forEach((x) => x.addEventListener("change", applyMode));
+
+// ---------- photo picker ----------
+const photo = { blob: null, url: "", preview: "" };
+function showPhoto() {
+  const src = photo.preview || photo.url;
+  $("#photoThumb").hidden = !src;
+  if (src) $("#photoThumb").src = src;
+  $("#photoRemove").hidden = !src;
+  $("#photoTitle").textContent = src ? "Photo added" : "Add a photo";
+  $("#photoSub").textContent = src ? "Choose another to replace it." : "JPG or PNG. Large photos are made smaller for you.";
+}
+function clearPhoto() {
+  if (photo.preview) URL.revokeObjectURL(photo.preview);
+  photo.blob = null;
+  photo.url = "";
+  photo.preview = "";
+  $("#fPhoto").value = "";
+  showPhoto();
+}
+// Shrink big phone photos before uploading: max 1600px on the long side, JPEG.
+async function shrinkPhoto(file) {
+  const src = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = src;
+    await img.decode();
+    const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.max(1, Math.round(img.naturalWidth * k));
+    c.height = Math.max(1, Math.round(img.naturalHeight * k));
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    const blob = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.85));
+    if (!blob) throw 0;
+    return blob;
+  } catch {
+    throw new Error("We couldn't read that photo. Please choose a JPG or PNG.");
+  } finally {
+    URL.revokeObjectURL(src);
+  }
+}
+async function takePhoto(file) {
+  if (!file) return;
+  $("#photoTitle").textContent = "Preparing photo…";
+  try {
+    const blob = await shrinkPhoto(file);
+    if (photo.preview) URL.revokeObjectURL(photo.preview);
+    photo.blob = blob;
+    photo.preview = URL.createObjectURL(blob);
+    $("#recipeError").textContent = "";
+  } catch (ex) {
+    $("#recipeError").textContent = ex.message;
+  }
+  showPhoto();
+}
+$("#fPhoto").addEventListener("change", (e) => takePhoto(e.target.files[0]));
+$("#photoRemove").addEventListener("click", clearPhoto);
+const pick = $("#photoPick");
+pick.addEventListener("dragover", (e) => { e.preventDefault(); pick.classList.add("drag"); });
+pick.addEventListener("dragleave", () => pick.classList.remove("drag"));
+pick.addEventListener("drop", (e) => { e.preventDefault(); pick.classList.remove("drag"); takePhoto(e.dataTransfer.files[0]); });
+
+async function uploadPhoto(blob) {
+  const res = await fetch(`/api/books/${state.book.id}/photos`, { method: "POST", headers: { "content-type": blob.type || "image/jpeg" }, body: blob });
+  let data = {};
+  try { data = await res.json(); } catch {}
+  if (!res.ok) throw new Error(data.error || "The photo didn't upload. Please try again.");
+  return data.url;
+}
+
 function openRecipeDialog(recipe = null) {
   editing = recipe;
   closeToc();
   form.reset();
+  clearPhoto();
   $("#recipeError").textContent = "";
   form.querySelectorAll("[aria-invalid]").forEach((x) => x.removeAttribute("aria-invalid"));
   $("#preview").hidden = true;
   lastPreviewUrl = "";
   $("#recipeDialogTitle").textContent = recipe ? "Edit recipe" : "Add a recipe";
-  $("#recipeDialogIntro").textContent = recipe
-    ? "Update the title, your note or your tips. The recipe itself stays as it was imported."
-    : "Paste a favorite link and a note about what makes it special. We'll keep just the recipe and photo.";
+  $("#fMode").hidden = !!recipe;
   $("#recipeSubmit").innerHTML = recipe ? "<span>Save changes</span>" : `${icon("plus")}<span>Add to cookbook</span>`;
   $("#fLink").disabled = !!recipe;
   if (recipe) {
@@ -361,8 +449,19 @@ function openRecipeDialog(recipe = null) {
     $("#fDesc").value = recipe.description;
     $("#fTips").value = recipe.tips || "";
     setSection(sectionOf(recipe));
+    if (recipe.kind === "own") {
+      const d = recipe.data || {};
+      $("#fIngredients").value = (d.ingredients || []).join("\n");
+      $("#fSteps").value = (d.steps || []).map((x) => (x.heading ? `# ${x.heading}` : x.text)).join("\n");
+      $("#fTime").value = d.time || "";
+      $("#fServes").value = d.serves || "";
+      photo.url = safeImg(d.image);
+      showPhoto();
+    }
+    setMode(recipe.kind === "own" ? "own" : "link");
   } else {
     $("#fName").value = local.get("name", "");
+    setMode("link");
   }
   $("#recipeDialog").showModal();
   $("#fTitle").focus();
@@ -377,7 +476,7 @@ $("#tocAdd").addEventListener("click", () => openRecipeDialog());
 // Look the link up as soon as it's pasted, so people see what will be saved.
 async function previewLink() {
   const url = $("#fLink").value.trim();
-  if (!url || url === lastPreviewUrl || editing) return;
+  if (!url || url === lastPreviewUrl || editing || getMode() === "own") return;
   if (!/^https?:\/\/\S+\.\S+/i.test(url)) return;
   lastPreviewUrl = url;
   const seq = ++previewSeq;
@@ -413,18 +512,29 @@ form.addEventListener("input", (e) => { e.target.removeAttribute("aria-invalid")
 
 form.addEventListener("submit", async (e) => {
   e.preventDefault();
+  const own = getMode() === "own";
   const v = {
     title: $("#fTitle").value.trim(),
     name: $("#fName").value.trim(),
-    link: $("#fLink").value.trim(),
+    link: own ? (editing?.link || "") : $("#fLink").value.trim(),
     description: $("#fDesc").value.trim(),
     tips: $("#fTips").value.trim(),
     section: getSection(),
   };
+  if (own) {
+    Object.assign(v, {
+      kind: "own",
+      ingredients: $("#fIngredients").value,
+      steps: $("#fSteps").value,
+      time: $("#fTime").value.trim(),
+      serves: $("#fServes").value.trim(),
+    });
+  }
   const missing = [
     !v.title && ["#fTitle", "Please add a title."],
     !v.name && ["#fName", "Please add your name."],
-    !editing && !/^https?:\/\/\S+\.\S+/i.test(v.link) && ["#fLink", "Please paste a link that starts with https://"],
+    !own && !editing && !/^https?:\/\/\S+\.\S+/i.test(v.link) && ["#fLink", "Please paste a link that starts with https://"],
+    own && !v.ingredients.trim() && !v.steps.trim() && ["#fIngredients", "Please add the ingredients or the steps."],
     !v.section && ["#fSection", "Please choose a section."],
     !v.description && ["#fDesc", "Please add a short description."],
   ].filter(Boolean);
@@ -440,6 +550,13 @@ form.addEventListener("submit", async (e) => {
   btn.disabled = true;
   btn.innerHTML = `<div class="spinner"></div><span>${editing ? "Saving…" : "Adding…"}</span>`;
   try {
+    if (own) {
+      if (photo.blob) {
+        photo.url = await uploadPhoto(photo.blob); // kept, so a retry doesn't upload twice
+        photo.blob = null;
+      }
+      v.image = photo.url;
+    }
     if (editing) {
       const key = recipeKey(editing.id) || ownerKey(state.book.id);
       const { recipe } = await api("PUT", `/api/books/${state.book.id}/recipes/${editing.id}`, v, key);
@@ -456,9 +573,10 @@ form.addEventListener("submit", async (e) => {
       const prev = state.index;
       state.index = state.recipes.findIndex((x) => x.id === recipe.id);
       renderAll(state.recipes.length > 1 && state.index !== prev ? (state.index > prev ? 1 : -1) : 0);
-      toast(recipe.data?.found ? "Added to the cookbook." : "Added. This site didn't share recipe details, so it's saved as a link.");
+      toast(own || recipe.data?.found ? "Added to the cookbook." : "Added. This site didn't share recipe details, so it's saved as a link.");
     }
     $("#recipeDialog").close();
+    clearPhoto();
   } catch (ex) {
     $("#recipeError").textContent = ex.message;
   } finally {
@@ -520,7 +638,7 @@ setInterval(async () => {
   if (!state.book || document.hidden || document.querySelector("dialog[open]")) return;
   try {
     const { recipes } = await api("GET", `/api/books/${state.book.id}`);
-    const sig = (list) => list.map((r) => [r.id, r.title, r.description, r.tips, r.name, r.section].join("|")).sort().join("\n");
+    const sig = (list) => list.map((r) => [r.id, r.title, r.description, r.tips, r.name, r.section, JSON.stringify(r.kind === "own" ? r.data : "")].join("|")).sort().join("\n");
     if (sig(recipes) === sig(state.recipes)) return;
     const currentId = state.recipes[state.index]?.id;
     state.recipes = recipes;

@@ -115,7 +115,15 @@
         <h2 id="recipeDialogTitle">Add a recipe</h2>
         <button type="button" class="icon-btn" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button>
       </div>
-      <p class="modal-intro" id="recipeDialogIntro">Paste a favorite link and a note about what makes it special. We'll keep just the recipe and photo.</p>
+      <p class="modal-intro" id="recipeDialogIntro"></p>
+
+      <fieldset class="seg mode" id="fMode">
+        <legend class="sr">How are you adding it?</legend>
+        <div class="seg-row">
+          <label class="pill"><input type="radio" name="mode" value="link" checked><span>Paste a link</span></label>
+          <label class="pill"><input type="radio" name="mode" value="own"><span>Type it in</span></label>
+        </div>
+      </fieldset>
 
       <label for="fTitle">Title</label>
       <input id="fTitle" name="title" maxlength="120" placeholder="e.g. Sunday lemon cake" autocomplete="off">
@@ -127,6 +135,33 @@
         <label for="fLink">Link</label>
         <input id="fLink" name="link" type="url" inputmode="url" placeholder="https://…" autocomplete="off">
         <div class="preview" id="preview" hidden></div>
+      </div>
+
+      <div id="ownGroup" hidden>
+        <p class="field-label">Photo <span class="muted">(optional)</span></p>
+        <div class="photo-pick" id="photoPick">
+          <img id="photoThumb" alt="" hidden>
+          <div class="photo-text">
+            <b id="photoTitle">Add a photo</b>
+            <span id="photoSub">JPG or PNG. Large photos are made smaller for you.</span>
+          </div>
+          <div class="photo-btns">
+            <label class="btn btn-ghost btn-sm" for="fPhoto">Choose</label>
+            <button type="button" class="btn btn-ghost btn-sm" id="photoRemove" hidden>Remove</button>
+          </div>
+          <input type="file" id="fPhoto" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/*" class="sr">
+        </div>
+
+        <label for="fIngredients">Ingredients <span class="muted">(one per line)</span></label>
+        <textarea id="fIngredients" rows="5" maxlength="8000" placeholder="2 cups flour&#10;1 tsp salt&#10;3 eggs"></textarea>
+
+        <label for="fSteps">Method <span class="muted">(one step per line)</span></label>
+        <textarea id="fSteps" rows="5" maxlength="20000" placeholder="Whisk the flour and salt.&#10;Beat in the eggs and knead for 5 minutes."></textarea>
+
+        <div class="row2">
+          <div><label for="fTime">Time <span class="muted">(optional)</span></label><input id="fTime" maxlength="40" placeholder="45 minutes" autocomplete="off"></div>
+          <div><label for="fServes">Serves <span class="muted">(optional)</span></label><input id="fServes" maxlength="40" placeholder="Serves 4" autocomplete="off"></div>
+        </div>
       </div>
 
       <fieldset class="seg" id="fSection">
