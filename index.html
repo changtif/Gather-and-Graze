@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gather &amp; Graze</title>
+  <meta name="description" content="Make a little recipe book with friends and family. Paste a link and keep just the recipe and photo.">
+  <meta property="og:title" content="Gather & Graze">
+  <meta property="og:description" content="A shared recipe book. Paste a link, keep just the recipe.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234a5a3f'/%3E%3Cpath d='M8 10c3-1 6-1 8 1 2-2 5-2 8-1v12c-3-1-6-1-8 1-2-2-5-2-8-1z' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linejoin='round'/%3E%3Cpath d='M16 11v12' stroke='%23fff' stroke-width='1.8'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-book" viewBox="0 0 24 24"><path d="M3 6c3-1.2 6-1.2 9 1 3-2.2 6-2.2 9-1v13c-3-1.2-6-1.2-9 1-3-2.2-6-2.2-9-1z"/><path d="M12 7v13"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 15V3M7 8l5-5 5 5"/><path d="M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.6 3.4-5.5 6.5-5.5s5.7 1.9 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.8c1.8.7 3 2.4 3.5 5.2"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V16h5v-.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/></symbol>
+    <symbol id="i-ext" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-7.5-4.6-9-9.5C1.9 6.9 4.3 4 7.4 4c2 0 3.6 1.1 4.6 2.6C13 5.1 14.6 4 16.6 4c3.1 0 5.5 2.9 4.4 6.5-1.5 4.9-9 9.5-9 9.5z"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></symbol>
+    <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></symbol>
+    <symbol id="i-sprig" viewBox="0 0 120 50"><path d="M4 40C30 38 60 30 92 10" /><path d="M30 36c-4-7-1-13 6-15-1 7-2 11-6 15zM48 31c-3-8 1-14 8-15-1 8-3 11-8 15zM66 24c-2-8 3-13 10-13-2 7-4 10-10 13zM40 34c6 4 12 4 17 0-6-3-11-3-17 0zM58 28c6 3 12 2 17-2-6-2-11-2-17 2zM76 19c6 2 11 0 15-4-6-1-10 0-15 4zM92 10c3-4 8-6 14-5-3 4-8 6-14 5z"/></symbol>
+  </svg>
+
+  <header class="top">
+    <button class="icon-btn only-narrow" id="tocBtn" aria-label="Table of contents" hidden><svg><use href="#i-menu"/></svg></button>
+    <a class="brand" href="/">
+      <span class="brand-mark"><svg><use href="#i-book"/></svg></span>
+      <span class="brand-name">Gather &amp; Graze<span class="dot">.</span></span>
+    </a>
+    <div class="top-actions" id="bookActions" hidden>
+      <button class="btn btn-ghost" id="shareBtn"><svg><use href="#i-share"/></svg><span>Share</span></button>
+      <button class="btn btn-primary" id="addBtn"><svg><use href="#i-plus"/></svg><span>Add recipe</span></button>
+    </div>
+  </header>
+
+  <!-- Start page: create a cookbook -->
+  <main class="start" id="startView" hidden>
+    <div class="start-inner">
+      <div class="eyebrow-row"><svg class="sprig flip"><use href="#i-sprig"/></svg><span class="eyebrow">A little recipe book</span><svg class="sprig"><use href="#i-sprig"/></svg></div>
+      <h1 class="display">Recipes worth passing around</h1>
+      <p class="lede">Start a cookbook, share the link, and let friends and family add their favorites. Paste any recipe link and we keep just the recipe and photo, without the life story.</p>
+
+      <form class="start-card" id="createForm" novalidate>
+        <label for="bookTitle">Name your cookbook</label>
+        <input id="bookTitle" name="title" maxlength="120" placeholder="e.g. The Growth Marketing Table" required autocomplete="off">
+        <label for="bookSub">A line underneath <span class="muted">(optional)</span></label>
+        <input id="bookSub" name="subtitle" maxlength="200" placeholder="Good food, good company, and recipes worth passing around." autocomplete="off">
+        <p class="form-error" id="createError" role="alert"></p>
+        <button class="btn btn-primary btn-wide" type="submit"><svg><use href="#i-book"/></svg><span>Start the cookbook</span></button>
+      </form>
+
+      <section class="my-books" id="myBooks" hidden>
+        <h2>Your cookbooks</h2>
+        <ul id="myBooksList"></ul>
+      </section>
+    </div>
+  </main>
+
+  <!-- Cookbook view -->
+  <div class="book" id="bookView" hidden>
+    <aside class="toc" id="toc">
+      <div class="toc-head">
+        <p class="eyebrow">The collection</p>
+        <h2 class="toc-title">Table of contents</h2>
+        <p class="toc-count" id="tocCount"></p>
+      </div>
+      <ol class="toc-list" id="tocList"></ol>
+      <button class="toc-add" id="tocAdd"><svg><use href="#i-plus"/></svg>Add a recipe</button>
+      <div class="toc-foot">
+        <p class="toc-foot-title"><svg><use href="#i-heart"/></svg>Made for sharing</p>
+        <p>Anyone with this cookbook's link can flip through it and add their own recipes.</p>
+      </div>
+    </aside>
+    <div class="scrim" id="scrim" hidden></div>
+
+    <main class="pages">
+      <div class="book-head">
+        <div class="eyebrow-row"><svg class="sprig flip"><use href="#i-sprig"/></svg><span class="eyebrow">A little recipe book</span><svg class="sprig"><use href="#i-sprig"/></svg></div>
+        <h1 class="display" id="bookTitleH"></h1>
+        <p class="lede" id="bookSubH"></p>
+        <button class="link-btn" id="renameBtn" hidden><svg><use href="#i-pen"/></svg>Edit name</button>
+      </div>
+
+      <div class="stage" id="stage" aria-live="polite">
+        <article class="card" id="card"></article>
+      </div>
+
+      <nav class="pager" id="pager" aria-label="Recipe pages">
+        <button class="round" id="prevBtn" aria-label="Previous recipe"><svg><use href="#i-left"/></svg></button>
+        <div class="pager-mid">
+          <p id="pagerText"></p>
+          <div class="dots" id="dots"></div>
+        </div>
+        <button class="round" id="nextBtn" aria-label="Next recipe"><svg><use href="#i-right"/></svg></button>
+      </nav>
+    </main>
+  </div>
+
+  <div class="loading" id="loadingView"><div class="spinner"></div><p>Opening the cookbook…</p></div>
+
+  <!-- Add / edit recipe -->
+  <dialog class="modal" id="recipeDialog" aria-labelledby="recipeDialogTitle">
+    <form id="recipeForm" novalidate>
+      <div class="modal-head">
+        <h2 id="recipeDialogTitle">Add a recipe</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button>
+      </div>
+      <p class="modal-intro" id="recipeDialogIntro"></p>
+
+      <fieldset class="seg mode" id="fMode">
+        <legend class="sr">How are you adding it?</legend>
+        <div class="seg-row">
+          <label class="pill"><input type="radio" name="mode" value="link" checked><span>Paste a link</span></label>
+          <label class="pill"><input type="radio" name="mode" value="own"><span>Type it in</span></label>
+        </div>
+      </fieldset>
+
+      <label for="fTitle">Title</label>
+      <input id="fTitle" name="title" maxlength="120" placeholder="e.g. Sunday lemon cake" autocomplete="off">
+
+      <label for="fName">Your name</label>
+      <input id="fName" name="name" maxlength="60" placeholder="Name to show on the recipe" autocomplete="given-name">
+
+      <div id="linkGroup">
+        <label for="fLink">Link</label>
+        <input id="fLink" name="link" type="url" inputmode="url" placeholder="https://…" autocomplete="off">
+        <div class="preview" id="preview" hidden></div>
+      </div>
+
+      <div id="ownGroup" hidden>
+        <p class="field-label">Photo <span class="muted">(optional)</span></p>
+        <div class="photo-pick" id="photoPick">
+          <img id="photoThumb" alt="" hidden>
+          <div class="photo-text">
+            <b id="photoTitle">Add a photo</b>
+            <span id="photoSub">JPG or PNG. Large photos are made smaller for you.</span>
+          </div>
+          <div class="photo-btns">
+            <label class="btn btn-ghost btn-sm" for="fPhoto">Choose</label>
+            <button type="button" class="btn btn-ghost btn-sm" id="photoRemove" hidden>Remove</button>
+          </div>
+          <input type="file" id="fPhoto" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/*" class="sr">
+        </div>
+
+        <label for="fIngredients">Ingredients <span class="muted">(one per line)</span></label>
+        <textarea id="fIngredients" rows="5" maxlength="8000" placeholder="2 cups flour&#10;1 tsp salt&#10;3 eggs"></textarea>
+
+        <label for="fSteps">Method <span class="muted">(one step per line)</span></label>
+        <textarea id="fSteps" rows="5" maxlength="20000" placeholder="Whisk the flour and salt.&#10;Beat in the eggs and knead for 5 minutes."></textarea>
+
+        <div class="row2">
+          <div><label for="fTime">Time <span class="muted">(optional)</span></label><input id="fTime" maxlength="40" placeholder="45 minutes" autocomplete="off"></div>
+          <div><label for="fServes">Serves <span class="muted">(optional)</span></label><input id="fServes" maxlength="40" placeholder="Serves 4" autocomplete="off"></div>
+        </div>
+      </div>
+
+      <fieldset class="seg" id="fSection">
+        <legend>Section</legend>
+        <div class="seg-row">
+          <label class="pill"><input type="radio" name="section" value="Appetizers"><span>Appetizers</span></label>
+          <label class="pill"><input type="radio" name="section" value="Entrées"><span>Entrées</span></label>
+          <label class="pill"><input type="radio" name="section" value="Desserts"><span>Desserts</span></label>
+          <label class="pill"><input type="radio" name="section" value="Other"><span>Other</span></label>
+        </div>
+      </fieldset>
+
+      <label for="fDesc">Short Description</label>
+      <textarea id="fDesc" name="description" rows="3" maxlength="600" placeholder="What do you love about this recipe?"></textarea>
+
+      <label for="fTips">Additional Tips <span class="muted">(optional)</span></label>
+      <textarea id="fTips" name="tips" rows="3" maxlength="600" placeholder="Any little tweaks you recommend?"></textarea>
+
+      <p class="form-error" id="recipeError" role="alert"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+        <button type="submit" class="btn btn-primary" id="recipeSubmit"><svg><use href="#i-plus"/></svg><span>Add to cookbook</span></button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Rename cookbook -->
+  <dialog class="modal" id="renameDialog" aria-labelledby="renameTitle">
+    <form id="renameForm" novalidate>
+      <div class="modal-head">
+        <h2 id="renameTitle">Edit cookbook</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Close"><svg><use href="#i-x"/></svg></button>
+      </div>
+      <label for="rTitle">Name</label>
+      <input id="rTitle" maxlength="120" autocomplete="off">
+      <label for="rSub">Line underneath <span class="muted">(optional)</span></label>
+      <input id="rSub" maxlength="200" autocomplete="off">
+      <p class="form-error" id="renameError" role="alert"></p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" data-close>Cancel</button>
+        <button type="submit" class="btn btn-primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Confirm remove -->
+  <dialog class="modal modal-sm" id="confirmDialog" aria-labelledby="confirmTitle">
+    <h2 id="confirmTitle">Remove this recipe?</h2>
+    <p class="modal-intro" id="confirmText"></p>
+    <div class="modal-actions">
+      <button type="button" class="btn btn-ghost" data-close>Keep it</button>
+      <button type="button" class="btn btn-danger" id="confirmYes">Remove</button>
+    </div>
+  </dialog>
+
+  <div class="toast" id="toast" role="status" hidden></div>
+
+  <script src="/app.js" type="module"></script>
+</body>
+</html>
