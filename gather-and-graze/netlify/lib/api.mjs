@@ -14,6 +14,8 @@ const LIMITS = { title: 120, subtitle: 200, name: 60, description: 600, tips: 60
 // Keep in sync with SECTIONS in public/app.js.
 export const SECTIONS = ["Appetizers", "Entrées", "Desserts", "Other"];
 const pickSection = (v) => (SECTIONS.includes(v) ? v : "Other");
+const MAX_PHOTO_BYTES = 4 * 1024 * 1024;
+const PHOTO_URL = /^\/api\/photos\/([A-Za-z0-9]{6,32})\/([A-Za-z0-9]{6,40})$/;
 
 export function createHandler({ store, fetchImpl = fetch, now = () => Date.now() }) {
   async function cachedImport(url) {
@@ -41,6 +43,34 @@ export function createHandler({ store, fetchImpl = fetch, now = () => Date.now()
     if (!key) return false;
     const h = await sha(key);
     return h === book.ownerHash || (recipe && h === recipe.tokenHash);
+  }
+
+  // A recipe typed in by hand: one ingredient per line, steps separated by lines.
+  function ownData(b, bookId) {
+    const lines = (v, max, each) =>
+      String(v ?? "")
+        .split(/\r?\n/)
+        .map((x) => x.replace(/^\s*(?:[-*•]\s*|\d+[.)]\s+)/, "").trim())
+        .filter(Boolean)
+        .slice(0, max)
+        .map((x) => x.slice(0, each));
+    const image = String(b.image || "");
+    const m = image.match(PHOTO_URL);
+    return {
+      found: true,
+      image: m && m[1] === bookId ? image : "",
+      ingredients: lines(b.ingredients, 80, 300),
+      steps: lines(b.steps, 60, 1200).map((t) => (/^#\s*/.test(t) ? { heading: t.replace(/^#\s*/, "").slice(0, 160) } : { text: t })),
+      time: text(b.time, 40),
+      serves: text(b.serves, 40),
+      category: "",
+      site: "",
+    };
+  }
+
+  async function deletePhoto(url, bookId) {
+    const m = String(url || "").match(PHOTO_URL);
+    if (m && m[1] === bookId) await store.delete(`photos/${m[1]}/${m[2]}`);
   }
 
   const routes = [
@@ -88,12 +118,17 @@ export function createHandler({ store, fetchImpl = fetch, now = () => Date.now()
       const book = await loadBook(id);
       if (!book) return json({ error: "We couldn't find that cookbook." }, 404);
       const b = await body(req);
+      const own = b.kind === "own";
       const link = String(b.link || "").trim();
-      checkUrl(link);
+      if (!own || link) checkUrl(link);
       const title = text(b.title, LIMITS.title);
       const description = text(b.description, LIMITS.description);
       if (!title) return json({ error: "Please add a title." }, 400);
       if (!description) return json({ error: "Please add a short description." }, 400);
+      const typed = own ? ownData(b, id) : null;
+      if (own && !typed.ingredients.length && !typed.steps.length) {
+        return json({ error: "Please add the ingredients or the steps." }, 400);
+      }
 
       const existing = await store.list({ prefix: `books/${id}/recipes/` });
       if (existing.blobs.length >= MAX_RECIPES) {
@@ -101,11 +136,13 @@ export function createHandler({ store, fetchImpl = fetch, now = () => Date.now()
       }
 
       // Import on the server so saved recipe data always comes from the link.
-      let data;
-      try {
-        data = await cachedImport(link);
-      } catch (e) {
-        data = null; // Still save it as a "recipe link" card.
+      let data = null;
+      if (!own) {
+        try {
+          data = await cachedImport(link);
+        } catch (e) {
+          data = null; // Still save it as a "recipe link" card.
+        }
       }
 
       const token = randomId(32);
@@ -118,7 +155,10 @@ export function createHandler({ store, fetchImpl = fetch, now = () => Date.now()
         description,
         tips: text(b.tips, LIMITS.tips),
         section: pickSection(b.section),
-        data: data
+        ...(own ? { kind: "own" } : {}),
+        data: own
+          ? typed
+          : data
           ? {
               found: data.found,
               image: data.image,
@@ -147,6 +187,18 @@ export function createHandler({ store, fetchImpl = fetch, now = () => Date.now()
       }
       if (b.section !== undefined) recipe.section = pickSection(b.section);
       if (!recipe.title || !recipe.description) return json({ error: "Title and description can't be empty." }, 400);
+      if (recipe.kind === "own") {
+        const typed = ownData(b, id);
+        if (!typed.ingredients.length && !typed.steps.length) {
+          return json({ error: "Please add the ingredients or the steps." }, 400);
+        }
+        const link = String(b.link || "").trim();
+        if (link) checkUrl(link);
+        recipe.link = link;
+        const oldPhoto = recipe.data?.image;
+        recipe.data = typed;
+        if (oldPhoto && oldPhoto !== typed.image) await deletePhoto(oldPhoto, id);
+      }
       await store.setJSON(`books/${id}/recipes/${rid}`, recipe);
       return json({ recipe: publicRecipe(recipe) });
     }],
@@ -157,7 +209,35 @@ export function createHandler({ store, fetchImpl = fetch, now = () => Date.now()
       if (!recipe) return json({ error: "We couldn't find that recipe." }, 404);
       if (!(await allowed(req, book, recipe))) return json({ error: "Only the person who added this recipe can remove it." }, 403);
       await store.delete(`books/${id}/recipes/${rid}`);
+      await deletePhoto(recipe.data?.image, id);
       return json({ ok: true });
+    }],
+
+    ["POST", /^\/api\/books\/([^/]+)\/photos$/, async (req, id) => {
+      const book = await loadBook(id);
+      if (!book) return json({ error: "We couldn't find that cookbook." }, 404);
+      const raw = await req.arrayBuffer();
+      const buf = new Uint8Array(raw);
+      if (!buf.length) return json({ error: "That photo was empty." }, 400);
+      if (buf.length > MAX_PHOTO_BYTES) return json({ error: "That photo is too large. Please choose one under 4 MB." }, 413);
+      const type = sniffImage(buf);
+      if (!type) return json({ error: "Please choose a JPG, PNG or WebP photo." }, 415);
+      const pid = randomId(16);
+      await store.set(`photos/${id}/${pid}`, raw, { metadata: { type } });
+      return json({ url: `/api/photos/${id}/${pid}` }, 201);
+    }],
+
+    ["GET", /^\/api\/photos\/([^/]+)\/([^/]+)$/, async (req, id, pid) => {
+      if (!PHOTO_URL.test(`/api/photos/${id}/${pid}`)) return new Response("Not found", { status: 404 });
+      const hit = await store.getWithMetadata(`photos/${id}/${pid}`, { type: "arrayBuffer" });
+      if (!hit) return new Response("Not found", { status: 404 });
+      return new Response(hit.data, {
+        headers: {
+          "content-type": hit.metadata?.type || "image/jpeg",
+          "cache-control": "public, max-age=31536000, immutable",
+          "x-content-type-options": "nosniff",
+        },
+      });
     }],
 
     ["GET", /^\/api\/img$/, async (req) => {
@@ -251,4 +331,11 @@ function randomId(n) {
 async function sha(s) {
   const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
   return Array.from(new Uint8Array(d), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function sniffImage(b) {
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+  if (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return "image/png";
+  if (b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return "image/webp";
+  return "";
 }
