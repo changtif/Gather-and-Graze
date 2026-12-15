@@ -28,6 +28,8 @@
     <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20s-7.5-4.6-9-9.5C1.9 6.9 4.3 4 7.4 4c2 0 3.6 1.1 4.6 2.6C13 5.1 14.6 4 16.6 4c3.1 0 5.5 2.9 4.4 6.5-1.5 4.9-9 9.5-9 9.5z"/></symbol>
     <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></symbol>
     <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></symbol>
     <symbol id="i-sprig" viewBox="0 0 120 50"><path d="M4 40C30 38 60 30 92 10" /><path d="M30 36c-4-7-1-13 6-15-1 7-2 11-6 15zM48 31c-3-8 1-14 8-15-1 8-3 11-8 15zM66 24c-2-8 3-13 10-13-2 7-4 10-10 13zM40 34c6 4 12 4 17 0-6-3-11-3-17 0zM58 28c6 3 12 2 17-2-6-2-11-2-17 2zM76 19c6 2 11 0 15-4-6-1-10 0-15 4zM92 10c3-4 8-6 14-5-3 4-8 6-14 5z"/></symbol>
   </svg>
 
@@ -74,6 +76,15 @@
         <h2 class="toc-title">Table of contents</h2>
         <p class="toc-count" id="tocCount"></p>
       </div>
+      <div class="find" role="search">
+        <div class="find-box">
+          <svg aria-hidden="true"><use href="#i-search"/></svg>
+          <label for="findQ" class="sr">Search recipes</label>
+          <input type="search" id="findQ" placeholder="Search recipes" autocomplete="off" enterkeyhint="search">
+          <kbd class="find-key" aria-hidden="true">/</kbd>
+        </div>
+        <div class="chips" id="findSec" role="group" aria-label="Filter by section"></div>
+      </div>
       <ol class="toc-list" id="tocList"></ol>
       <button class="toc-add" id="tocAdd"><svg><use href="#i-plus"/></svg>Add a recipe</button>
       <div class="toc-foot">
@@ -100,9 +111,32 @@
         <div class="pager-mid">
           <p id="pagerText"></p>
           <div class="dots" id="dots"></div>
+          <p class="filter-note" id="filterNote" hidden></p>
         </div>
         <button class="round" id="nextBtn" aria-label="Next recipe"><svg><use href="#i-right"/></svg></button>
       </nav>
+
+      <section class="talk" id="talk" hidden aria-labelledby="talkH">
+        <div class="talk-head">
+          <h2 id="talkH">Comments</h2>
+          <p class="talk-on" id="talkOn"></p>
+        </div>
+        <ol class="talk-list" id="talkList" aria-live="polite"></ol>
+        <form class="talk-form" id="talkForm" novalidate>
+          <p class="talk-as" id="talkAs" hidden></p>
+          <div id="talkNameRow">
+            <label for="cName">Your name</label>
+            <input id="cName" maxlength="60" placeholder="Name to show on your comment" autocomplete="given-name">
+          </div>
+          <label for="cText" class="sr">Comment</label>
+          <textarea id="cText" rows="3" maxlength="1000" placeholder="Made it? Share how it went, a swap you tried, or ask a question."></textarea>
+          <p class="form-error" id="talkError" role="alert"></p>
+          <div class="talk-actions">
+            <span class="talk-hint">Press ⌘ + Enter to post</span>
+            <button class="btn btn-primary" type="submit" id="talkPost"><svg><use href="#i-chat"/></svg><span>Post comment</span></button>
+          </div>
+        </form>
+      </section>
     </main>
   </div>
 

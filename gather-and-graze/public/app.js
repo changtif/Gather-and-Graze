@@ -51,6 +51,28 @@ async function api(method, path, body, key) {
 
 // ---------- state ----------
 const state = { book: null, recipes: [], index: 0 };
+// Comments: counts per recipe, and the loaded comments for recipes we've opened.
+const talk = { counts: {}, byRecipe: {}, loading: null };
+// Filtering: a search phrase and a section. Flipping only visits matching recipes.
+const find = { q: "", sec: "" };
+const fold = (x) => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+function matches(r) {
+  if (find.sec && sectionOf(r) !== find.sec) return false;
+  const words = fold(find.q).split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const d = r.data || {};
+  const hay = fold([r.title, r.description, r.tips, r.name, sectionOf(r), d.category, d.site, ...(d.ingredients || [])].join(" \n "));
+  return words.every((w) => hay.includes(w));
+}
+const filtering = () => !!(find.q.trim() || find.sec);
+const visible = () => state.recipes.map((r, i) => i).filter((i) => matches(state.recipes[i]));
+function highlight(text) {
+  const words = find.q.trim().split(/\s+/).filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const safe = esc(text);
+  if (!words.length) return safe;
+  return safe.replace(new RegExp(`(${words.join("|")})`, "gi"), "<mark>$1</mark>");
+}
+const takeCounts = (recipes) => recipes.forEach((r) => (talk.counts[r.id] = r.commentCount || 0));
 const bookId = (location.pathname.match(/^\/c\/([A-Za-z0-9]+)/) || [])[1];
 
 // ---------- toast ----------
@@ -119,6 +141,7 @@ async function openBook() {
     const { book, recipes } = await api("GET", `/api/books/${bookId}`);
     state.book = book;
     state.recipes = recipes;
+    takeCounts(recipes);
     sortRecipes();
     rememberBook(book);
     document.title = `${book.title} · Gather & Graze`;
@@ -146,7 +169,11 @@ const kicker = (r) => sectionOf(r);
 
 function renderToc() {
   const n = state.recipes.length;
-  $("#tocCount").textContent = `${n} ${n === 1 ? "recipe" : "recipes"} in this cookbook`;
+  const shown = new Set(visible());
+  $("#tocCount").textContent = filtering()
+    ? `${shown.size} of ${n} ${n === 1 ? "recipe" : "recipes"}`
+    : `${n} ${n === 1 ? "recipe" : "recipes"} in this cookbook`;
+  renderChips();
   const item = (r, i) => {
     const img = safeImg(r.data?.image);
     const thumb = img
@@ -155,15 +182,15 @@ function renderToc() {
     const sub = r.kind === "own" ? "Home recipe" : r.data?.found ? (r.data.category && r.data.category.toLowerCase() !== sectionOf(r).toLowerCase() ? r.data.category : "") : "Recipe link";
     return `<li><button class="toc-item" data-i="${i}" aria-current="${i === state.index}">
       ${thumb}
-      <span class="toc-meta"><span class="toc-kicker">${pad(i + 1)}${sub ? ` / ${esc(sub)}` : ""}</span><span class="toc-name">${esc(r.title)}</span></span>
+      <span class="toc-meta"><span class="toc-kicker">${pad(i + 1)}${sub ? ` / ${esc(sub)}` : ""}</span><span class="toc-name">${highlight(r.title)}</span></span>
       <svg class="chev" aria-hidden="true"><use href="#i-right"/></svg></button></li>`;
   };
   $("#tocList").innerHTML = SECTIONS.map((sec) => {
-    const rows = state.recipes.map((r, i) => [r, i]).filter(([r]) => sectionOf(r) === sec);
+    const rows = state.recipes.map((r, i) => [r, i]).filter(([r, i]) => sectionOf(r) === sec && shown.has(i));
     if (!rows.length) return "";
     return `<li class="toc-sec"><button class="toc-sec-h" data-i="${rows[0][1]}">${esc(sec)}<small>${rows.length}</small></button>
       <ol>${rows.map(([r, i]) => item(r, i)).join("")}</ol></li>`;
-  }).join("");
+  }).join("") || (n ? `<li class="toc-none">No recipes match. <button type="button" data-clear>Clear filters</button></li>` : "");
   wireImages($("#tocList"));
 }
 
@@ -207,6 +234,7 @@ function cardHtml(r, i) {
       }
       ${r.tips ? `<div class="tip">${icon("bulb")}<p style="margin:0"><b>Kitchen tip:</b> ${esc(r.tips)}</p></div>` : ""}
       <div class="card-foot">
+        <button class="talk-link" data-act="talk">${icon("chat")}<span class="talk-count">${countText(talk.counts[r.id] || 0)}</span></button>
         ${link ? `<a class="orig" href="${esc(link)}" target="_blank" rel="noopener noreferrer">Original recipe${icon("ext")}</a>` : ""}
         ${d.site ? `<span class="site">${esc(d.site)}</span>` : ""}
         ${canEdit ? `<div class="owner-tools"><button class="link-btn" data-act="edit">${icon("pen")}Edit</button><button class="link-btn" data-act="remove">${icon("x")}Remove</button></div>` : ""}
@@ -245,12 +273,26 @@ function renderCard() {
 }
 
 function renderPager() {
-  const n = state.recipes.length;
-  $("#pager").hidden = n === 0;
-  $("#pagerText").textContent = `Recipe ${pad(state.index + 1)} of ${pad(n)}`;
-  $("#prevBtn").disabled = state.index === 0;
-  $("#nextBtn").disabled = state.index >= n - 1;
-  $("#dots").innerHTML = n > 24 ? "" : state.recipes.map((r, i) => `<button data-i="${i}" aria-label="Go to recipe ${i + 1}" aria-current="${i === state.index}"></button>`).join("");
+  const vis = visible();
+  const pos = vis.indexOf(state.index);
+  $("#pager").hidden = state.recipes.length === 0;
+  $("#pagerText").textContent = pos >= 0 ? `Recipe ${pad(pos + 1)} of ${pad(vis.length)}` : `No matches`;
+  $("#prevBtn").disabled = pos <= 0;
+  $("#nextBtn").disabled = pos < 0 || pos >= vis.length - 1;
+  $("#dots").innerHTML = vis.length > 24 ? "" : vis.map((i, k) => `<button data-i="${i}" aria-label="Go to recipe ${k + 1}" aria-current="${i === state.index}"></button>`).join("");
+  const note = $("#filterNote");
+  note.hidden = !filtering();
+  if (filtering()) {
+    const bits = [find.sec, find.q.trim() && `“${find.q.trim()}”`].filter(Boolean).join(" · ");
+    note.innerHTML = `Showing ${esc(bits)} · <button type="button" data-clear>Clear</button>`;
+  }
+}
+// Step to the next or previous recipe that matches the filter.
+function step(dir) {
+  const vis = visible();
+  const pos = vis.indexOf(state.index);
+  const next = vis[pos + dir];
+  if (next !== undefined) go(next);
 }
 
 function renderAll(dir) {
@@ -258,6 +300,8 @@ function renderAll(dir) {
   renderCard();
   renderToc();
   renderPager();
+  renderTalk();
+  loadComments();
   const r = state.recipes[state.index];
   history.replaceState(null, "", r ? `#r-${r.id}` : location.pathname);
 }
@@ -286,15 +330,16 @@ function go(i) {
 }
 
 // ---------- navigation wiring ----------
-$("#prevBtn").addEventListener("click", () => go(state.index - 1));
-$("#nextBtn").addEventListener("click", () => go(state.index + 1));
+$("#prevBtn").addEventListener("click", () => step(-1));
+$("#nextBtn").addEventListener("click", () => step(1));
 $("#dots").addEventListener("click", (e) => { const b = e.target.closest("[data-i]"); if (b) go(+b.dataset.i); });
 $("#tocList").addEventListener("click", (e) => { const b = e.target.closest("[data-i]"); if (b) go(+b.dataset.i); });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") closeToc();
   if (!state.book || document.querySelector("dialog[open]") || /INPUT|TEXTAREA/.test(e.target.tagName)) return;
-  if (e.key === "ArrowRight") go(state.index + 1);
-  if (e.key === "ArrowLeft") go(state.index - 1);
+  if (e.key === "ArrowRight") step(1);
+  if (e.key === "ArrowLeft") step(-1);
+  if (e.key === "/") { e.preventDefault(); if (window.innerWidth <= 960) $("#tocBtn").click(); $("#findQ").focus(); }
 });
 // Swipe on touch screens.
 let touch;
@@ -303,7 +348,7 @@ $("#stage").addEventListener("touchend", (e) => {
   if (!touch) return;
   const dx = e.changedTouches[0].clientX - touch.x;
   const dy = e.changedTouches[0].clientY - touch.y;
-  if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) go(state.index + (dx < 0 ? 1 : -1));
+  if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1);
   touch = null;
 });
 
@@ -318,6 +363,10 @@ $("#card").addEventListener("click", (e) => {
   if (act === "add") openRecipeDialog();
   if (act === "edit") openRecipeDialog(state.recipes[state.index]);
   if (act === "remove") askRemove(state.recipes[state.index]);
+  if (act === "talk") {
+    $("#talk").scrollIntoView({ behavior: "smooth", block: "start" });
+    setTimeout(() => $("#cText").focus({ preventScroll: true }), 350);
+  }
 });
 
 // ---------- share ----------
@@ -638,6 +687,9 @@ setInterval(async () => {
   if (!state.book || document.hidden || document.querySelector("dialog[open]")) return;
   try {
     const { recipes } = await api("GET", `/api/books/${state.book.id}`);
+    takeCounts(recipes);
+    paintCount();
+    if (!$("#cText").value.trim()) loadComments(true);
     const sig = (list) => list.map((r) => [r.id, r.title, r.description, r.tips, r.name, r.section, JSON.stringify(r.kind === "own" ? r.data : "")].join("|")).sort().join("\n");
     if (sig(recipes) === sig(state.recipes)) return;
     const currentId = state.recipes[state.index]?.id;
@@ -648,8 +700,201 @@ setInterval(async () => {
     renderCard();
     renderToc();
     renderPager();
+    renderTalk();
   } catch {}
 }, 30000);
+
+// ======================================================================
+// Search and filter
+// ======================================================================
+function renderChips() {
+  // Counts reflect the search box, so people see where the matches are.
+  const counts = {};
+  const sec = find.sec;
+  find.sec = "";
+  const hits = state.recipes.filter(matches);
+  find.sec = sec;
+  hits.forEach((r) => (counts[sectionOf(r)] = (counts[sectionOf(r)] || 0) + 1));
+  $("#findSec").innerHTML = [["", "All", hits.length], ...SECTIONS.map((x) => [x, x, counts[x] || 0])]
+    .filter(([v, , c]) => v === "" || c || find.sec === v)
+    .map(([v, label, c]) => `<button type="button" class="chip" data-sec="${esc(v)}" aria-pressed="${find.sec === v}">${esc(label)}<small>${c}</small></button>`)
+    .join("");
+}
+function applyFilter() {
+  const vis = visible();
+  // If the open recipe is filtered out, jump to the first one that matches.
+  if (vis.length && !vis.includes(state.index)) {
+    state.index = vis[0];
+    renderAll(0);
+  } else {
+    renderToc();
+    renderPager();
+  }
+}
+let findTimer;
+$("#findQ").addEventListener("input", (e) => {
+  clearTimeout(findTimer);
+  findTimer = setTimeout(() => { find.q = e.target.value; applyFilter(); }, 120);
+});
+$("#findQ").addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && e.target.value) { e.stopPropagation(); clearFilters(); }
+  if (e.key === "Enter") { const first = visible()[0]; if (first !== undefined) go(first); }
+});
+$("#findSec").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-sec]");
+  if (!b) return;
+  find.sec = b.dataset.sec;
+  applyFilter();
+});
+function clearFilters() {
+  find.q = "";
+  find.sec = "";
+  $("#findQ").value = "";
+  applyFilter();
+}
+document.addEventListener("click", (e) => { if (e.target.closest("[data-clear]")) clearFilters(); });
+
+// ======================================================================
+// Comments
+// ======================================================================
+function countText(n) {
+  return n === 0 ? "Comment" : `${n} comment${n === 1 ? "" : "s"}`;
+}
+function paintCount() {
+  const r = state.recipes[state.index];
+  const el = $("#card .talk-count");
+  if (r && el) el.textContent = countText(talk.counts[r.id] || 0);
+  const n = r ? talk.counts[r.id] || 0 : 0;
+  $("#talkH").textContent = n ? `Comments (${n})` : "Comments";
+}
+
+function when(ms) {
+  const s = (Date.now() - ms) / 1000;
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} hr ago`;
+  const d = new Date(ms);
+  const days = Math.floor(s / 86400);
+  if (days === 1) return "yesterday";
+  if (days < 7) return d.toLocaleDateString(undefined, { weekday: "long" });
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", ...(days > 300 ? { year: "numeric" } : {}) });
+}
+
+function commentHtml(c, isNew) {
+  const mine = local.get("ctokens", {})[c.id] || ownerKey(state.book.id);
+  const initial = (c.name.trim()[0] || "?").toUpperCase();
+  return `<li class="cmt${isNew ? " new" : ""}" data-id="${esc(c.id)}">
+    <span class="cmt-av" aria-hidden="true">${esc(initial)}</span>
+    <div>
+      <div class="cmt-top"><b>${esc(c.name)}</b><time datetime="${new Date(c.createdAt).toISOString()}" title="${esc(new Date(c.createdAt).toLocaleString())}">${esc(when(c.createdAt))}</time>
+      ${mine ? `<button type="button" class="cmt-del" data-del="${esc(c.id)}">Delete</button>` : ""}</div>
+      <p>${esc(c.text)}</p>
+    </div></li>`;
+}
+
+function renderTalk(newId) {
+  const r = state.recipes[state.index];
+  $("#talk").hidden = !r;
+  if (!r) return;
+  $("#talkOn").textContent = `on ${r.title}`;
+  paintCount();
+  const list = talk.byRecipe[r.id];
+  if (!list) {
+    $("#talkList").innerHTML = `<li class="note">Loading comments…</li>`;
+  } else if (!list.length) {
+    $("#talkList").innerHTML = `<li class="note">No comments yet. Made it? Tell everyone how it went.</li>`;
+  } else {
+    $("#talkList").innerHTML = list.map((c) => commentHtml(c, c.id === newId)).join("");
+  }
+  const name = local.get("name", "");
+  $("#talkAs").hidden = !name;
+  $("#talkNameRow").hidden = !!name;
+  if (name) $("#talkAs").innerHTML = `Commenting as <b>${esc(name)}</b> · <button type="button" id="talkChange">Change</button>`;
+}
+
+async function loadComments(quiet) {
+  const r = state.recipes[state.index];
+  if (!r || !state.book) return;
+  const rid = r.id;
+  if (talk.loading === rid && !quiet) return;
+  talk.loading = rid;
+  try {
+    const { comments } = await api("GET", `/api/books/${state.book.id}/recipes/${rid}/comments`);
+    const before = JSON.stringify(talk.byRecipe[rid] || null);
+    talk.byRecipe[rid] = comments;
+    talk.counts[rid] = comments.length;
+    if (state.recipes[state.index]?.id === rid && JSON.stringify(comments) !== before) renderTalk();
+    if (state.recipes[state.index]?.id === rid) paintCount();
+  } catch {
+    if (!talk.byRecipe[rid] && state.recipes[state.index]?.id === rid) {
+      $("#talkList").innerHTML = `<li class="note">Comments couldn't load. They'll try again shortly.</li>`;
+    }
+  } finally {
+    if (talk.loading === rid) talk.loading = null;
+  }
+}
+
+$("#talk").addEventListener("click", async (e) => {
+  if (e.target.id === "talkChange") {
+    $("#talkAs").hidden = true;
+    $("#talkNameRow").hidden = false;
+    $("#cName").value = local.get("name", "");
+    $("#cName").focus();
+    return;
+  }
+  const del = e.target.closest("[data-del]");
+  if (!del) return;
+  // Two taps to delete: the first asks, the second does it.
+  if (!del.classList.contains("sure")) {
+    del.classList.add("sure");
+    del.textContent = "Delete for everyone?";
+    setTimeout(() => { if (del.isConnected) { del.classList.remove("sure"); del.textContent = "Delete"; } }, 4000);
+    return;
+  }
+  const r = state.recipes[state.index];
+  const cid = del.dataset.del;
+  del.disabled = true;
+  try {
+    await api("DELETE", `/api/books/${state.book.id}/recipes/${r.id}/comments/${cid}`, null, local.get("ctokens", {})[cid] || ownerKey(state.book.id));
+    talk.byRecipe[r.id] = (talk.byRecipe[r.id] || []).filter((c) => c.id !== cid);
+    talk.counts[r.id] = talk.byRecipe[r.id].length;
+    renderTalk();
+  } catch (ex) {
+    del.disabled = false;
+    toast(ex.message);
+  }
+});
+
+$("#talkForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const r = state.recipes[state.index];
+  if (!r) return;
+  const nameVisible = !$("#talkNameRow").hidden;
+  const name = (nameVisible ? $("#cName").value : local.get("name", "")).trim();
+  const text = $("#cText").value.trim();
+  const err = $("#talkError");
+  err.textContent = "";
+  if (!name) { err.textContent = "Please add your name."; $("#cName").focus(); return; }
+  if (!text) { err.textContent = "Write a comment first."; $("#cText").focus(); return; }
+  const btn = $("#talkPost");
+  btn.disabled = true;
+  try {
+    const { comment, token } = await api("POST", `/api/books/${state.book.id}/recipes/${r.id}/comments`, { name, text });
+    remember("ctokens", comment.id, token);
+    local.set("name", name);
+    talk.byRecipe[r.id] = [...(talk.byRecipe[r.id] || []), comment];
+    talk.counts[r.id] = talk.byRecipe[r.id].length;
+    $("#cText").value = "";
+    renderTalk(comment.id);
+  } catch (ex) {
+    err.textContent = ex.message;
+  } finally {
+    btn.disabled = false;
+  }
+});
+$("#cText").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) $("#talkForm").requestSubmit();
+});
 
 // ---------- start ----------
 if (bookId) openBook();
