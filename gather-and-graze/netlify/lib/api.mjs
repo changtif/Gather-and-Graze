@@ -15,6 +15,8 @@ const LIMITS = { title: 120, subtitle: 200, name: 60, description: 600, tips: 60
 export const SECTIONS = ["Appetizers", "Entrées", "Desserts", "Other"];
 const pickSection = (v) => (SECTIONS.includes(v) ? v : "Other");
 const MAX_PHOTO_BYTES = 4 * 1024 * 1024;
+const MAX_COMMENTS = 500;
+const COMMENT_LIMIT = 1000;
 const PHOTO_URL = /^\/api\/photos\/([A-Za-z0-9]{6,32})\/([A-Za-z0-9]{6,40})$/;
 
 export function createHandler({ store, fetchImpl = fetch, now = () => Date.now() }) {
@@ -36,6 +38,28 @@ export function createHandler({ store, fetchImpl = fetch, now = () => Date.now()
     const { blobs } = await store.list({ prefix: `books/${id}/recipes/` });
     const rows = await Promise.all(blobs.map((b) => store.get(b.key, { type: "json" })));
     return rows.filter(Boolean).sort((a, b) => a.createdAt - b.createdAt);
+  }
+
+  async function loadRecipe(id, rid) {
+    if (!/^[A-Za-z0-9]{6,40}$/.test(rid || "") || !(await loadBook(id))) return null;
+    return store.get(`books/${id}/recipes/${rid}`, { type: "json" });
+  }
+
+  async function listComments(id, rid) {
+    const { blobs } = await store.list({ prefix: `books/${id}/comments/${rid}/` });
+    const rows = await Promise.all(blobs.map((b) => store.get(b.key, { type: "json" })));
+    return rows.filter(Boolean).sort((a, b) => a.createdAt - b.createdAt);
+  }
+
+  async function commentCounts(id) {
+    const prefix = `books/${id}/comments/`;
+    const { blobs } = await store.list({ prefix });
+    const counts = {};
+    for (const b of blobs) {
+      const rid = b.key.slice(prefix.length).split("/")[0];
+      counts[rid] = (counts[rid] || 0) + 1;
+    }
+    return counts;
   }
 
   async function allowed(req, book, recipe) {
@@ -99,8 +123,11 @@ export function createHandler({ store, fetchImpl = fetch, now = () => Date.now()
     ["GET", /^\/api\/books\/([^/]+)$/, async (req, id) => {
       const book = await loadBook(id);
       if (!book) return json({ error: "We couldn't find that cookbook." }, 404);
-      const recipes = await listRecipes(id);
-      return json({ book: publicBook(book), recipes: recipes.map(publicRecipe) });
+      const [recipes, counts] = await Promise.all([listRecipes(id), commentCounts(id)]);
+      return json({
+        book: publicBook(book),
+        recipes: recipes.map((r) => ({ ...publicRecipe(r), commentCount: counts[r.id] || 0 })),
+      });
     }],
 
     ["PATCH", /^\/api\/books\/([^/]+)$/, async (req, id) => {
@@ -210,6 +237,47 @@ export function createHandler({ store, fetchImpl = fetch, now = () => Date.now()
       if (!(await allowed(req, book, recipe))) return json({ error: "Only the person who added this recipe can remove it." }, 403);
       await store.delete(`books/${id}/recipes/${rid}`);
       await deletePhoto(recipe.data?.image, id);
+      const { blobs } = await store.list({ prefix: `books/${id}/comments/${rid}/` });
+      await Promise.all(blobs.map((x) => store.delete(x.key)));
+      return json({ ok: true });
+    }],
+
+    ["GET", /^\/api\/books\/([^/]+)\/recipes\/([^/]+)\/comments$/, async (req, id, rid) => {
+      const recipe = await loadRecipe(id, rid);
+      if (!recipe) return json({ error: "We couldn't find that recipe." }, 404);
+      return json({ comments: (await listComments(id, rid)).map(publicComment) });
+    }],
+
+    ["POST", /^\/api\/books\/([^/]+)\/recipes\/([^/]+)\/comments$/, async (req, id, rid) => {
+      const recipe = await loadRecipe(id, rid);
+      if (!recipe) return json({ error: "We couldn't find that recipe." }, 404);
+      const b = await body(req);
+      const name = text(b.name, LIMITS.name);
+      const said = text(b.text, COMMENT_LIMIT);
+      if (!name) return json({ error: "Please add your name." }, 400);
+      if (!said) return json({ error: "Write a comment first." }, 400);
+      const { blobs } = await store.list({ prefix: `books/${id}/comments/${rid}/` });
+      if (blobs.length >= MAX_COMMENTS) return json({ error: "This recipe has reached its comment limit." }, 400);
+      const token = randomId(32);
+      const comment = {
+        id: `${now().toString(36)}${randomId(6)}`,
+        createdAt: now(),
+        name,
+        text: said,
+        tokenHash: await sha(token),
+      };
+      await store.setJSON(`books/${id}/comments/${rid}/${comment.id}`, comment);
+      return json({ comment: publicComment(comment), token }, 201);
+    }],
+
+    ["DELETE", /^\/api\/books\/([^/]+)\/recipes\/([^/]+)\/comments\/([^/]+)$/, async (req, id, rid, cid) => {
+      const book = await loadBook(id);
+      if (!book || !/^[A-Za-z0-9]{6,40}$/.test(rid) || !/^[A-Za-z0-9]{6,40}$/.test(cid)) return json({ error: "We couldn't find that comment." }, 404);
+      const comment = await store.get(`books/${id}/comments/${rid}/${cid}`, { type: "json" });
+      if (!comment) return json({ error: "We couldn't find that comment." }, 404);
+      // The commenter or the cookbook's creator can remove a comment.
+      if (!(await allowed(req, book, comment))) return json({ error: "Only the person who wrote this comment can remove it." }, 403);
+      await store.delete(`books/${id}/comments/${rid}/${cid}`);
       return json({ ok: true });
     }],
 
@@ -307,6 +375,11 @@ function text(v, max) {
 
 function publicBook(b) {
   return { id: b.id, title: b.title, subtitle: b.subtitle, createdAt: b.createdAt };
+}
+
+function publicComment(c) {
+  const { tokenHash, ...rest } = c;
+  return rest;
 }
 
 function publicRecipe(r) {
